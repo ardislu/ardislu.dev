@@ -1,22 +1,6 @@
 import { Document as FlexDocument } from 'flexsearch';
 
-/* Set up stale-while-revalidate cache strategy: if there's anything in the cache, return that immediately.
-  Wait for the origin server's response in parallel and show the refresh toast if the cache changed. */
 navigator.serviceWorker?.register('/sw.js'); // serviceWorker is disabled on Firefox Private Browsing
-const cacheChannel = new BroadcastChannel('cache');
-cacheChannel.addEventListener('message', e => {
-  const resourceUrl = new URL(e.data.resource);
-  const isApiRequest = resourceUrl.pathname === '/api';
-  const isCurrentPage = resourceUrl.search.split('/').pop() === metadata.get(window.location.pathname)?.id;
-  // Only show toast if:
-  // - Non-static asset (static assets logo.svg, style.css, script.js, etc. are not managed by service worker)
-  // - The relevant page is open (if the user has multiple tabs open, do not show the toast on unrelated pages)
-  // - Data was changed
-  if (isApiRequest && isCurrentPage && e.data.isUpdated) {
-    globalThis.components.get('toast').show();
-  }
-});
-document.querySelector('#refresh').addEventListener('click', _ => location.reload());
 
 /* Global store for homepage metadata and HTML components. */
 globalThis.metadata = new Map();
@@ -410,9 +394,7 @@ function help() {
 }
 globalThis.help = help;
 
-/* Capture the existing <header> and <dialog> elements from the HTML. */
 globalThis.components.set('header', document.querySelector('header'));
-globalThis.components.set('toast', document.querySelector('dialog'));
 
 /* Create the skeleton loaders. */
 const cardsSkeleton = document.createElement('main');
