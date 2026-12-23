@@ -1,4 +1,4 @@
-export function jsonFeed(articles) {
+export function jsonFeed(posts) {
   const feed = {
     version: 'https://jsonfeed.org/version/1.1',
     title: 'ardislu.dev',
@@ -9,19 +9,16 @@ export function jsonFeed(articles) {
     favicon: 'https://ardislu.dev/logo.svg',
     authors: [{ name: 'Ardis Lu', url: 'mailto:ardis@ardislu.dev' }],
     language: 'en-US',
-    items: []
-  }
-  for (const article of articles) {
-    feed.items.push({
-      id: `urn:google:${article[2]}`,
-      url: `https://ardislu.dev${article[4]}`,
-      title: article[0],
-      content_html: `<p>${article[1]}</p><a href="https://ardislu.dev${article[4]}">${article[3]}</a>`,
-      date_published: new Date(article[5]).toISOString(),
-      date_modified: new Date(article[6]).toISOString(),
-      tags: article[7].split(',').map(s => s.trim())
-    });
-  }
+    items: posts.map(post => ({
+      id: `urn:google:${post.id}`,
+      url: post.url,
+      title: post.title,
+      content_html: post.summary,
+      date_published: post.createdDate.toISOString(),
+      date_modified: post.updatedDate.toISOString(),
+      tags: post.tags
+    }))
+  };
 
-  return new Response(JSON.stringify(feed), { headers: { 'Content-Type': 'application/feed+json' } });
+  return Response.json(feed, { headers: { 'Content-Type': 'application/feed+json' } });
 }

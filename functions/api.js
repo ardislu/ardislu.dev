@@ -1,4 +1,4 @@
-import { documentsUrl, sheetUrl } from '../posts.js';
+import { documentsUrl, parsePost, sheetUrl } from '../posts.js';
 import { fetchGoogle } from './auth.js';
 import { atomFeed } from './atom.xml.js';
 import { jsonFeed } from './feed.json.js';
@@ -58,5 +58,11 @@ export async function api(url, env, ctx) {
     return googleJson(documentsUrl + documentId, env);
   }
 
-  return cache(url.pathname === '/atom.xml' ? atomFeed(values) : jsonFeed(values));
+  const posts = values.map(row => {
+    const post = parsePost(row);
+    const url = `https://ardislu.dev${post.path}`;
+    const summary = `<p>${post.description}</p><a href="${url}">${post.linkText}</a>`;
+    return { ...post, url, summary };
+  });
+  return cache(url.pathname === '/atom.xml' ? atomFeed(posts) : jsonFeed(posts));
 }

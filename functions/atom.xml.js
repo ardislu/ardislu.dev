@@ -1,18 +1,17 @@
-export function atomFeed(articles) {
-  const entries = [];
-  const updatedDates = [];
-  for (const article of articles) {
-    entries.push(`<entry>
-    <id>urn:google:${article[2]}</id>
-    <title>${article[0]}</title>
-    ${article[7].split(',').map(s => `<category term="${s.trim()}"/>`).join('')}
-    <summary type="html"><![CDATA[<p>${article[1]}</p><a href="https://ardislu.dev${article[4]}">${article[3]}</a>]]></summary>
-    <link href="https://ardislu.dev${article[4]}"/>
-    <published>${new Date(article[5]).toISOString()}</published>
-    <updated>${new Date(article[6]).toISOString()}</updated>
+function escapeXml(value) {
+  return value.replaceAll('&', '&amp;').replaceAll('<', '&lt;').replaceAll('>', '&gt;').replaceAll('"', '&quot;');
+}
+
+export function atomFeed(posts) {
+  const entries = posts.map(post => `<entry>
+    <id>urn:google:${escapeXml(post.id)}</id>
+    <title>${escapeXml(post.title)}</title>
+    ${post.tags.map(tag => `<category term="${escapeXml(tag)}"/>`).join('')}
+    <summary type="html">${escapeXml(post.summary)}</summary>
+    <link href="${escapeXml(post.url)}"/>
+    <published>${post.createdDate.toISOString()}</published>
+    <updated>${post.updatedDate.toISOString()}</updated>
   </entry>`);
-    updatedDates.push(new Date(article[6]));
-  }
 
   const feed = `<?xml version="1.0" encoding="utf-8"?>
 <feed xmlns="http://www.w3.org/2005/Atom" xmlns:opensearch="http://a9.com/-/spec/opensearch/1.1/">
@@ -27,11 +26,11 @@ export function atomFeed(articles) {
   <link href="https://ardislu.dev/"/>
   <link rel="self" href="https://ardislu.dev/atom.xml"/>
   <link rel="search" href="https://ardislu.dev/opensearch.osdx" type="application/opensearchdescription+xml" title="ardislu.dev"/>
-  <updated>${new Date(Math.max(...updatedDates)).toISOString()}</updated>
+  <updated>${new Date(Math.max(...posts.map(post => post.updatedDate))).toISOString()}</updated>
 
   ${entries.join('\n  ')}
 
-</feed>`
+</feed>`;
 
   return new Response(feed, { headers: { 'Content-Type': 'application/atom+xml' } });
 }
