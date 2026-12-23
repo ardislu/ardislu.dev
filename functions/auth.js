@@ -49,12 +49,19 @@ export async function fetchGoogle(url, { EMAIL, PRIVATE_KEY }) {
 
   const response = await fetch('https://oauth2.googleapis.com/token', {
     method: 'POST',
+    redirect: 'error',
     body: JSON.stringify({
       assertion: jwt,
       grant_type: 'urn:ietf:params:oauth:grant-type:jwt-bearer'
     })
   });
+  if (!response.ok) {
+    throw new Error('Google authentication failed.');
+  }
   const oauth = await response.json();
+  if (!oauth.access_token) {
+    throw new Error('Missing Google access token.');
+  }
 
-  return fetch(url, { headers: { Authorization: `Bearer ${oauth.access_token}` } });
+  return fetch(url, { headers: { Authorization: `Bearer ${oauth.access_token}` }, redirect: 'error' });
 }

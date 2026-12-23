@@ -1,33 +1,62 @@
+import { documentsUrl, sheetUrl } from '../posts.js';
 import { fetchGoogle } from './auth.js';
+import { atomFeed } from './atom.xml.js';
+import { jsonFeed } from './feed.json.js';
+
+const fresh = 'public, max-age=60';
+const staleOnError = `${fresh}, stale-if-error=2592000`;
+
+function cache(response, isIndex = false) {
+  response.headers.set('Cache-Control', fresh);
+  // A stale index can send a reader following a new link to the 404 page.
+  response.headers.set('Cloudflare-CDN-Cache-Control', isIndex
+    ? staleOnError
+    : `${staleOnError}, stale-while-revalidate=2592000`);
+  return response;
+}
+
+export function error(status, headers = {}) {
+  return new Response(null, { status, headers: { ...headers, 'Cache-Control': 'no-store' } });
+}
+
+async function googleJson(query, env) {
+  const upstream = await fetchGoogle(query, env);
+  if (!upstream.ok) return error(upstream.status);
+
+  if (query === sheetUrl) {
+    const sheet = await upstream.json();
+    if (!Array.isArray(sheet.values) || !sheet.values.every(Array.isArray)) return error(502);
+    return cache(Response.json(sheet), true);
+  }
+
+  return cache(new Response(upstream.body, { headers: { 'Content-Type': 'application/json' } }));
+}
 
 export async function api(url, env, ctx) {
-  let queryUrl;
-  try {
-    queryUrl = new URL(decodeURIComponent(url.search.slice(1)));
-  } catch {
-    return new Response('Invalid query URL.', { status: 400 });
+  let documentId;
+  if (url.pathname === '/api') {
+    let query;
+    try {
+      query = decodeURIComponent(url.search.slice(1));
+    } catch {
+      return error(400);
+    }
+
+    if (query === sheetUrl) return googleJson(sheetUrl, env);
+    if (!query.startsWith(documentsUrl)) return error(400);
+    documentId = query.slice(documentsUrl.length);
+    if (!/^[\w-]+$/.test(documentId)) return error(400);
   }
 
-  if (queryUrl.protocol !== 'https:' || !['sheets.googleapis.com', 'docs.googleapis.com'].includes(queryUrl.host)) {
-    return new Response('Expected an HTTPS URL for sheets.googleapis.com or docs.googleapis.com.', { status: 400 });
+  // Both feeds and the document allowlist reuse the cached homepage index.
+  const index = await ctx.exports.default.fetch(new URL(`/api?${sheetUrl}`, url));
+  if (!index.ok) return error(index.status);
+
+  const { values } = await index.json();
+  if (documentId) {
+    if (!values.some(row => row[2] === documentId)) return error(404);
+    return googleJson(documentsUrl + documentId, env);
   }
 
-  const responsePromise = fetchGoogle(queryUrl, env)
-    .then(r => r.blob())
-    .then(b => new Response(b, { // Remove extra response headers which may interfere with cache
-      headers: {
-        'Content-Type': 'application/json',
-        'Cache-Control': 'max-age=2592000' // = 60*60*24*30 (i.e., 30 days in seconds)
-      }
-    }));
-  const cachedResponse = await caches.default.match(queryUrl);
-  if (cachedResponse) {
-    ctx.waitUntil(responsePromise.then(response => caches.default.put(queryUrl, response)));
-    return cachedResponse;
-  }
-  else {
-    const response = await responsePromise;
-    ctx.waitUntil(caches.default.put(queryUrl, response.clone()));
-    return response;
-  }
+  return cache(url.pathname === '/atom.xml' ? atomFeed(values) : jsonFeed(values));
 }

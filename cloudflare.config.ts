@@ -5,6 +5,7 @@ export default defineConfig({
     name: 'ardislu-dev',
     entrypoint: './functions/index.js',
     compatibilityDate: '2026-12-22',
+    cache: { enabled: true, crossVersionCache: true },
     assets: {
       notFoundHandling: 'single-page-application',
       runWorkerFirst: ['/api', '/atom.xml', '/feed.json', '/errors/NotFound']
