@@ -1,4 +1,5 @@
 import { Document as FlexDocument } from 'flexsearch';
+import { documentsUrl, parsePost, sheetId, sheetUrl } from './posts.js';
 
 navigator.serviceWorker?.register('/sw.js'); // serviceWorker is disabled on Firefox Private Browsing
 
@@ -6,30 +7,27 @@ navigator.serviceWorker?.register('/sw.js'); // serviceWorker is disabled on Fir
 globalThis.metadata = new Map();
 globalThis.components = new Map();
 
-/* Call the CMS controller via Google Sheets API to get all post metadata. Returns a new Map object containing
-  the metadata, using the post's path as the key. */
-async function fetchPostMetadata() {
-  const proxyUrl = '/api';
-  const controllerId = '1pfGF8yBu3D0GPTezygLuzu3Cif8SkjhtG98nL-czlhc';
-  const range = 'B3:I';
-  const url = `${proxyUrl}?https://sheets.googleapis.com/v4/spreadsheets/${controllerId}/values/${range}`;
-  const googleSheet = await fetch(url).then(r => r.json());
+async function fetchContent(url, signal) {
+  const response = await fetch(`/api?${url}`, { signal });
+  if (!response.ok) throw new Error(`Failed to load blog content (HTTP ${response.status}).`);
+  return response.json();
+}
 
+async function fetchPostMetadata(signal) {
+  const { values } = await fetchContent(sheetUrl, signal);
   const metadata = new Map();
-  googleSheet.values.reverse(); // Put newest articles first
-  for (const row of googleSheet.values) {
-    metadata.set(row[4], {
-      title: row[0],
-      description: row[1],
-      id: row[2],
-      linkText: row[3],
-      createdDate: new Date(row[5]),
-      updatedDate: new Date(row[6]),
-      tags: row[7].split(',').map(s => s.trim())
-    });
+  for (const row of values.reverse()) { // Put newest articles first
+    const post = parsePost(row);
+    metadata.set(post.path, post);
   }
-
   return metadata;
+}
+
+function postTimestamp({ createdDate, updatedDate }) {
+  const time = date => `<time datetime="${date.toISOString()}">${date.toLocaleDateString()}</time>`;
+  return createdDate.getTime() === updatedDate.getTime()
+    ? time(createdDate)
+    : `${time(createdDate)} — Updated ${time(updatedDate)}`;
 }
 
 function debounce(fn, wait) {
@@ -84,14 +82,11 @@ function buildHomeComponent(metadata) {
   }
 
   for (const [path, post] of metadata) {
-    const subtitle = post.createdDate.toISOString() === post.updatedDate.toISOString() ?
-      `<time datetime="${post.createdDate.toISOString()}">${post.createdDate.toLocaleDateString()}</time>` :
-      `<time datetime="${post.createdDate.toISOString()}">${post.createdDate.toLocaleDateString()}</time> — Updated <time datetime="${post.updatedDate.toISOString()}">${post.updatedDate.toLocaleDateString()}</time>`;
     home.insertAdjacentHTML('beforeend',
       `<article class="card">
         <h2>${post.title}</h2>
-        <p class="subtitle">${subtitle}</p>
-        <ul class="tags">${post.tags.map(t => `<li class="tag"><a href="${location.origin}/search?q=${t}">${t}</a></li>`).join('')}</ul>
+        <p class="subtitle">${postTimestamp(post)}</p>
+        <ul class="tags">${post.tags.map(t => `<li class="tag"><a href="/search?q=${encodeURIComponent(t)}">${t}</a></li>`).join('')}</ul>
         <p>${post.description}</p>
         <p><a href="${path}">${post.linkText}</a></p>
       </article>`);
@@ -103,42 +98,6 @@ function buildHomeComponent(metadata) {
   return home;
 }
 
-/* Calls the Google Docs API to get content for a given Doc ID. Stringifies the Google Doc and converts it to
-  markdown, which is then ready to be converted into an HTML component. */
-async function fetchPostContent(id) {
-  const proxyUrl = '/api';
-  const url = `${proxyUrl}?https://docs.googleapis.com/v1/documents/${id}`;
-  const googleDoc = await fetch(url).then(r => r.json());
-
-  // Insert article creation date and last updated date immediately after title (hardcoded index of 2)
-  const post = metadata.get(location.pathname);
-  const postTimestamp = post.createdDate.toISOString() === post.updatedDate.toISOString() ?
-    `<time datetime="${post.createdDate.toISOString()}">${post.createdDate.toLocaleDateString()}</time>` :
-    `<time datetime="${post.createdDate.toISOString()}">${post.createdDate.toLocaleDateString()}</time> — Updated <time datetime="${post.updatedDate.toISOString()}">${post.updatedDate.toLocaleDateString()}</time>`;
-  const subtitle = `<p class="subtitle">${postTimestamp}<p>\n\n`; // Trailing newlines are required to prevent marked from interpreting the next line as HTML
-  googleDoc.body.content.splice(2, 0, { paragraph: { elements: [{ textRun: { content: subtitle } }], paragraphStyle: { namedStyleType: 'SUBTITLE' } } });
-
-  const mapping = {
-    TITLE: '# ',
-    SUBTITLE: '',
-    HEADING_1: '## ',
-    HEADING_2: '### ',
-    HEADING_3: '#### ',
-    NORMAL_TEXT: '',
-  };
-
-  let articleContent = '';
-  for (const content of googleDoc.body.content) {
-    const tag = mapping[content?.paragraph?.paragraphStyle?.namedStyleType];
-    const bullet = content?.paragraph?.bullet ? '- ' : '';
-    if (tag !== undefined) {
-      articleContent += `${bullet}${tag}${content.paragraph.elements[0].textRun.content}`;
-    }
-  }
-
-  return articleContent;
-}
-
 /* Update document title, <head> tags, and the edit pencil icon for a page. */
 function setPageMetadata(values) {
   document.title = values.title;
@@ -146,7 +105,7 @@ function setPageMetadata(values) {
   document.querySelector('meta[property="og:title"]').content = values.title;
   document.querySelector('meta[property="og:description"]').content = values.description;
   document.querySelector('meta[property="og:url"]').content = `https://ardislu.dev${values.path}`;
-  document.querySelector('#edit').href = values.editUrl;
+  for (const link of document.querySelectorAll('a.edit')) link.href = values.editUrl;
 }
 
 /* Create the flexsearch index for searching. */
@@ -157,12 +116,7 @@ function buildFlexIndex(metadata) {
     tokenize: 'full'
   });
 
-  for (const [path, post] of metadata) {
-    index.add({
-      path: path,
-      ...post
-    });
-  }
+  for (const post of metadata.values()) index.add(post);
 
   return index;
 }
@@ -281,7 +235,7 @@ async function showPage(path) {
       title: 'ardislu.dev',
       description: 'Notes on web development, crypto, self-hosting, and tech in general.',
       path: path,
-      editUrl: 'https://docs.google.com/spreadsheets/d/1pfGF8yBu3D0GPTezygLuzu3Cif8SkjhtG98nL-czlhc/edit'
+      editUrl: `https://docs.google.com/spreadsheets/d/${sheetId}/edit`
     });
 
     const home = globalThis.components.get('home');
@@ -293,7 +247,7 @@ async function showPage(path) {
       title: 'ardislu.dev',
       description: 'Notes on web development, crypto, self-hosting, and tech in general.',
       path: path,
-      editUrl: 'https://docs.google.com/spreadsheets/d/1pfGF8yBu3D0GPTezygLuzu3Cif8SkjhtG98nL-czlhc/edit'
+      editUrl: `https://docs.google.com/spreadsheets/d/${sheetId}/edit`
     });
 
     showSearch(query); // Bypass form submission because it will set the history twice on direct link
@@ -310,11 +264,11 @@ async function showPage(path) {
     });
 
     if (!globalThis.components.has(path)) {
-      const [articleContent, { buildPostComponent }] = await Promise.all([
-        fetchPostContent(post.id),
+      const [doc, { buildPostComponent }] = await Promise.all([
+        fetchContent(documentsUrl + post.id),
         import('./article.js')
       ]);
-      const postComponent = buildPostComponent(articleContent);
+      const postComponent = buildPostComponent(doc, postTimestamp(post));
       globalThis.components.set(path, postComponent);
       document.querySelector('main').replaceWith(postComponent);
     }
