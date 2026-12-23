@@ -1,11 +1,10 @@
-import { getGoogleAuthToken } from './auth.js';
+import { fetchGoogle } from './auth.js';
 
 export async function onRequestGet({ env }) {
   const entries = [];
   const updatedDates = [];
-  const token = await getGoogleAuthToken(env.EMAIL, env.PRIVATE_KEY, 'https://www.googleapis.com/auth/spreadsheets.readonly https://www.googleapis.com/auth/documents.readonly');
   const sheetUrl = 'https://sheets.googleapis.com/v4/spreadsheets/1pfGF8yBu3D0GPTezygLuzu3Cif8SkjhtG98nL-czlhc/values/B3:I';
-  const googleSheet = await fetch(sheetUrl, { headers: { Authorization: `Bearer ${token}` } }).then(r => r.json());
+  const googleSheet = await fetchGoogle(sheetUrl, env).then(r => r.json());
   for (const article of googleSheet.values) {
     entries.push(`<entry>
     <id>urn:google:${article[2]}</id>

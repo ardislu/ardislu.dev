@@ -1,4 +1,4 @@
-import { getGoogleAuthToken } from './auth.js';
+import { fetchGoogle } from './auth.js';
 
 export async function onRequestGet({ request, env, waitUntil }) {
   const url = new URL(request.url);
@@ -9,8 +9,7 @@ export async function onRequestGet({ request, env, waitUntil }) {
     return new Response('Invalid query URL. Query URL hostname must be "sheets.googleapis.com" or "docs.googleapis.com".', { status: 400 });
   }
 
-  const responsePromise = getGoogleAuthToken(env.EMAIL, env.PRIVATE_KEY, 'https://www.googleapis.com/auth/spreadsheets.readonly https://www.googleapis.com/auth/documents.readonly')
-    .then(t => fetch(queryUrl, { headers: { Authorization: `Bearer ${t}` } }))
+  const responsePromise = fetchGoogle(queryUrl, env)
     .then(r => r.blob())
     .then(b => new Response(b, { // Remove extra response headers which may interfere with cache
       headers: {

@@ -27,7 +27,7 @@ async function sign(message, privateKey) {
   return base64UrlEncode(String.fromCharCode(...new Uint8Array(signatureBuffer)));
 }
 
-export async function getGoogleAuthToken(clientEmail, privateKey, scopes) {
+export async function fetchGoogle(url, { EMAIL, PRIVATE_KEY }) {
   const header = base64UrlEncode(JSON.stringify({
     alg: 'RS256',
     typ: 'JWT'
@@ -36,15 +36,15 @@ export async function getGoogleAuthToken(clientEmail, privateKey, scopes) {
   const now = Math.round(Date.now() / 1000);
   const expires = now + 3600;
   const payload = base64UrlEncode(JSON.stringify({
-    iss: clientEmail,
+    iss: EMAIL,
     aud: 'https://oauth2.googleapis.com/token',
     exp: expires,
     iat: now,
-    scope: scopes
+    scope: 'https://www.googleapis.com/auth/spreadsheets.readonly https://www.googleapis.com/auth/documents.readonly'
   }));
 
   const unsignedJwt = `${header}.${payload}`;
-  const signature = await sign(unsignedJwt, privateKey);
+  const signature = await sign(unsignedJwt, PRIVATE_KEY);
   const jwt = `${unsignedJwt}.${signature}`;
 
   const response = await fetch('https://oauth2.googleapis.com/token', {
@@ -56,5 +56,5 @@ export async function getGoogleAuthToken(clientEmail, privateKey, scopes) {
   });
   const oauth = await response.json();
 
-  return oauth.access_token;
+  return fetch(url, { headers: { Authorization: `Bearer ${oauth.access_token}` } });
 }
