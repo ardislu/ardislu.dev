@@ -1,17 +1,4 @@
-import { FlexDocument, marked, hljs, plaintext, diff, json, yaml, xml, css, javascript, typescript, bash, powershell, solidity } from './vendor.js';
-
-hljs.registerLanguage('plaintext', plaintext);
-hljs.registerLanguage('diff', diff);
-hljs.registerLanguage('json', json);
-hljs.registerLanguage('yml', yaml);
-hljs.registerLanguage('xml', xml);
-hljs.registerLanguage('html', xml);
-hljs.registerLanguage('css', css);
-hljs.registerLanguage('javascript', javascript);
-hljs.registerLanguage('typescript', typescript);
-hljs.registerLanguage('bash', bash);
-hljs.registerLanguage('powershell', powershell);
-hljs.registerLanguage('solidity', solidity);
+import { Document as FlexDocument } from 'flexsearch';
 
 /* Set up stale-while-revalidate cache strategy: if there's anything in the cache, return that immediately.
   Wait for the origin server's response in parallel and show the refresh toast if the cache changed. */
@@ -166,18 +153,6 @@ async function fetchPostContent(id) {
   }
 
   return articleContent;
-}
-
-/* Constructs the <main> element used on a post from the post's content. */
-function buildPostComponent(articleContent) {
-  const post = document.createElement('main');
-
-  post.insertAdjacentHTML('beforeend',
-    `<article class="post">
-    ${marked(articleContent)}
-  </article>`);
-
-  return post;
 }
 
 /* Update document title, <head> tags, and the edit pencil icon for a page. */
@@ -351,11 +326,13 @@ async function showPage(path) {
     });
 
     if (!globalThis.components.has(path)) {
-      const articleContent = await fetchPostContent(post.id);
+      const [articleContent, { buildPostComponent }] = await Promise.all([
+        fetchPostContent(post.id),
+        import('./article.js')
+      ]);
       const postComponent = buildPostComponent(articleContent);
       globalThis.components.set(path, postComponent);
       document.querySelector('main').replaceWith(postComponent);
-      hljs.highlightAll(); // Should only be called once per page component
     }
     else {
       document.querySelector('main').replaceWith(globalThis.components.get(path));
