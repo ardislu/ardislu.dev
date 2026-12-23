@@ -72,8 +72,13 @@
     const request = params.get('r');
     const suggestion = params.get('s');
 
-    if (request !== null && suggestion !== null) {
-      message.innerHTML = `"${request}" does not exist. Did you mean <a href=/${suggestion}>${suggestion}</a>?`;
+    if (request !== null && suggestion) {
+      const url = new URL('/', location.origin);
+      url.pathname = suggestion;
+      const link = document.createElement('a');
+      link.href = url.href;
+      link.textContent = suggestion;
+      message.replaceChildren(`"${request}" does not exist. Did you mean `, link, '?');
     }
 
     document.querySelector('div').remove();

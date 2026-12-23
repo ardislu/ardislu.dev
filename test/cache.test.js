@@ -2,11 +2,13 @@ import assert from 'node:assert/strict';
 import { generateKeyPairSync } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import test from 'node:test';
+import { createServer } from 'vite';
 import worker from '../functions/index.js';
 import { sheetUrl } from '../posts.js';
 
 const html = readFileSync(new URL('../index.html', import.meta.url), 'utf8');
-const indexPath = html.match(/href="(\/api\?[^"]+)"/)[1];
+const preload = /<link\b[^>]*\bas="fetch"[^>]*\bhref="([^"]+)"/;
+const indexPath = html.match(preload)[1];
 const docPath = '/api?https://docs.googleapis.com/v1/documents/';
 const { privateKey } = generateKeyPairSync('rsa', { modulusLength: 2048 });
 const env = { EMAIL: 'test@example.org', PRIVATE_KEY: privateKey.export({ type: 'pkcs8', format: 'pem' }) };
@@ -27,9 +29,20 @@ function mockGoogle(t) {
   });
 }
 
+test('Vite preserves the nested Sheets URL in the preload', async t => {
+  const vite = await createServer({
+    configFile: false,
+    server: { middlewareMode: true, hmr: false, watch: null, preTransformRequests: false },
+    optimizeDeps: { noDiscovery: true }
+  });
+  t.after(() => vite.close());
+  const served = await vite.transformIndexHtml('/index.html', html);
+  assert.equal(indexPath, `/api?${sheetUrl}`);
+  assert.equal(served.match(preload)?.[1], indexPath);
+});
+
 test('only the edge can serve stale posts and feeds during refresh', async t => {
   mockGoogle(t);
-  assert.equal(indexPath, `/api?${sheetUrl}`);
   for (const path of [indexPath, docPath + 'abc', '/atom.xml', '/feed.json']) {
     const response = await request(path);
     assert.equal(response.status, 200, path);
