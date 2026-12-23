@@ -12,7 +12,7 @@
     "flexsearch": "^0.8.212",
     "highlight.js": "^11.13.0",
     "highlightjs-solidity": "^2.0.6",
-    "marked": "^18.4.2",
+    "marked": "^18.4.4",
     "wrangler": "^4.173.1"
   }
 }
