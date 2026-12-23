@@ -1,8 +1,4 @@
-import { fetchGoogle } from './auth.js';
-
-export async function onRequestGet({ env }) {
-  const sheetUrl = 'https://sheets.googleapis.com/v4/spreadsheets/1pfGF8yBu3D0GPTezygLuzu3Cif8SkjhtG98nL-czlhc/values/B3:I';
-  const googleSheet = await fetchGoogle(sheetUrl, env).then(r => r.json());
+export function jsonFeed(articles) {
   const feed = {
     version: 'https://jsonfeed.org/version/1.1',
     title: 'ardislu.dev',
@@ -15,7 +11,7 @@ export async function onRequestGet({ env }) {
     language: 'en-US',
     items: []
   }
-  for (const article of googleSheet.values) {
+  for (const article of articles) {
     feed.items.push({
       id: `urn:google:${article[2]}`,
       url: `https://ardislu.dev${article[4]}`,

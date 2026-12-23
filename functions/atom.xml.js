@@ -1,11 +1,7 @@
-import { fetchGoogle } from './auth.js';
-
-export async function onRequestGet({ env }) {
+export function atomFeed(articles) {
   const entries = [];
   const updatedDates = [];
-  const sheetUrl = 'https://sheets.googleapis.com/v4/spreadsheets/1pfGF8yBu3D0GPTezygLuzu3Cif8SkjhtG98nL-czlhc/values/B3:I';
-  const googleSheet = await fetchGoogle(sheetUrl, env).then(r => r.json());
-  for (const article of googleSheet.values) {
+  for (const article of articles) {
     entries.push(`<entry>
     <id>urn:google:${article[2]}</id>
     <title>${article[0]}</title>

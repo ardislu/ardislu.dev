@@ -1,4 +1,5 @@
 .wrangler
+.cloudflare
 .dev.vars
 node_modules
-vendor.min.js
+dist

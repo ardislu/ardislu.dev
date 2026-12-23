@@ -1,4 +1,4 @@
-import { FlexDocument, marked, hljs, plaintext, diff, json, yaml, xml, css, javascript, typescript, bash, powershell, solidity } from '/vendor.min.js';
+import { FlexDocument, marked, hljs, plaintext, diff, json, yaml, xml, css, javascript, typescript, bash, powershell, solidity } from './vendor.js';
 
 hljs.registerLanguage('plaintext', plaintext);
 hljs.registerLanguage('diff', diff);

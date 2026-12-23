@@ -1,12 +1,15 @@
 import { fetchGoogle } from './auth.js';
 
-export async function onRequestGet({ request, env, waitUntil }) {
-  const url = new URL(request.url);
-  const queryUrl = new URL(decodeURIComponent(url.search.substring(1)));
+export async function api(url, env, ctx) {
+  let queryUrl;
+  try {
+    queryUrl = new URL(decodeURIComponent(url.search.slice(1)));
+  } catch {
+    return new Response('Invalid query URL.', { status: 400 });
+  }
 
-  // To prevent service account token from leaking to non-Google domains
-  if (!(queryUrl.hostname === 'sheets.googleapis.com' || queryUrl.hostname === 'docs.googleapis.com')) {
-    return new Response('Invalid query URL. Query URL hostname must be "sheets.googleapis.com" or "docs.googleapis.com".', { status: 400 });
+  if (queryUrl.protocol !== 'https:' || !['sheets.googleapis.com', 'docs.googleapis.com'].includes(queryUrl.host)) {
+    return new Response('Expected an HTTPS URL for sheets.googleapis.com or docs.googleapis.com.', { status: 400 });
   }
 
   const responsePromise = fetchGoogle(queryUrl, env)
@@ -19,12 +22,12 @@ export async function onRequestGet({ request, env, waitUntil }) {
     }));
   const cachedResponse = await caches.default.match(queryUrl);
   if (cachedResponse) {
-    waitUntil(responsePromise.then(response => caches.default.put(queryUrl, response)));
+    ctx.waitUntil(responsePromise.then(response => caches.default.put(queryUrl, response)));
     return cachedResponse;
   }
   else {
     const response = await responsePromise;
-    waitUntil(caches.default.put(queryUrl, response.clone()));
+    ctx.waitUntil(caches.default.put(queryUrl, response.clone()));
     return response;
   }
 }
