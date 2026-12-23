@@ -135,11 +135,6 @@ function search(str) {
 globalThis.search = search;
 
 function showSearch(query) {
-  if (query === '') {
-    showPage('/');
-    return;
-  }
-
   const filteredMetadata = search(query);
   const filteredHome = buildHomeComponent(filteredMetadata);
 
@@ -166,17 +161,12 @@ function showSearch(query) {
 }
 
 /* On search submit, replace <main> with the search results. */
-document.querySelector('form').addEventListener('submit', async event => {
+document.querySelector('form').addEventListener('submit', event => {
   event.preventDefault();
-
-  const data = new FormData(event.target);
-  const query = data.get('query');
-
-  // showPage flow is used for direct link. Manually set history here.
-  if (location.search !== `?q=${query}`) { // Don't update history if the query hasn't changed
-    history.pushState({}, '', `/search?q=${query}`);
-  }
-  showSearch(query);
+  const query = new FormData(event.target).get('query');
+  const url = new URL('/search', location.origin);
+  url.searchParams.set('q', query);
+  route(url.href);
 });
 
 /* Focus the search input on '/' or Ctrl + k. */
@@ -207,81 +197,74 @@ document.querySelector('#skip-to-main').addEventListener('click', e => {
   document.querySelector('main').querySelector('a')?.focus(); // Assumes first focusable element is always <a>
 });
 
-/* Implement client-side routing. Handles view logic for /home and /:post routes. */
-async function showPage(path) {
-  // Determine which placeholders to show
-  if (path === '/home' || path === '/') {
-    document.querySelector('main').replaceWith(globalThis.components.get('cards-skeleton'));
+let navigation;
+
+async function showPage() {
+  navigation?.abort();
+  navigation = new AbortController();
+  const { signal } = navigation;
+  try {
+    await renderPage(location.pathname, signal);
+  } catch (error) {
+    if (signal.aborted) return;
+    console.error(error);
+    const main = document.createElement('main');
+    main.innerHTML = '<p class="message" role="alert">Could not load this page. <button>Try again</button></p>';
+    main.querySelector('button').addEventListener('click', showPage);
+    document.querySelector('main').replaceWith(main);
   }
-  else {
-    document.querySelector('main').replaceWith(globalThis.components.get('article-skeleton'));
+}
+
+async function renderPage(path, signal) {
+  const isHome = path === '/' || path === '/home';
+  const isIndex = isHome || path === '/search';
+  const skeleton = isIndex ? 'cards-skeleton' : 'article-skeleton';
+  document.querySelector('main').replaceWith(globalThis.components.get(skeleton));
+
+  const query = new URLSearchParams(location.search).get('q') ?? '';
+  document.querySelector('form').elements.query.value = query;
+
+  // Let HTTP freshness govern the homepage and check new links before showing a 404.
+  if (!globalThis.flexIndex || isHome || (!isIndex && !globalThis.metadata.has(path))) {
+    const metadata = await fetchPostMetadata(signal);
+    if (signal.aborted) return;
+    globalThis.metadata = metadata;
+    globalThis.flexIndex = buildFlexIndex(metadata);
   }
 
-  // Sync the search field value with the query param. A de-sync can happen if the user indirectly sets
-  // the search query param (e.g. direct links, browser navigation)
-  const form = document.querySelector('form');
-  const query = new URLSearchParams(location.search).get('q');
-  form.elements['query'].value = query;
-
-  // Load all post metadata if it hasn't been loaded yet
-  if (globalThis.metadata.size === 0) {
-    globalThis.metadata = await fetchPostMetadata();
-    globalThis.flexIndex = buildFlexIndex(globalThis.metadata);
-    globalThis.components.set('home', buildHomeComponent(globalThis.metadata));
-  }
-
-  if (path === '/home' || path === '/') {
+  if (isIndex) {
     setPageMetadata({
       title: 'ardislu.dev',
       description: 'Notes on web development, crypto, self-hosting, and tech in general.',
-      path: path,
+      path,
       editUrl: `https://docs.google.com/spreadsheets/d/${sheetId}/edit`
     });
 
-    const home = globalThis.components.get('home');
-    document.querySelector('main').replaceWith(home);
-    setGridRowEnd(home);
-  }
-  else if (path === '/search') {
-    setPageMetadata({
-      title: 'ardislu.dev',
-      description: 'Notes on web development, crypto, self-hosting, and tech in general.',
-      path: path,
-      editUrl: `https://docs.google.com/spreadsheets/d/${sheetId}/edit`
-    });
-
-    showSearch(query); // Bypass form submission because it will set the history twice on direct link
+    if (path === '/search' && query) showSearch(query);
+    else document.querySelector('main').replaceWith(buildHomeComponent(globalThis.metadata));
     setGridRowEnd(document.querySelector('main'));
+    return;
   }
-  else if (globalThis.metadata.has(path)) {
-    const post = globalThis.metadata.get(path);
 
-    setPageMetadata({
-      title: post.title,
-      description: post.description,
-      path: path,
-      editUrl: `https://docs.google.com/document/d/${post.id}/edit`
-    });
+  const post = globalThis.metadata.get(path);
+  if (!post) {
+    // This route must return a real 404 to avoid loading the SPA again.
+    location.replace('/errors/NotFound');
+    return;
+  }
 
-    if (!globalThis.components.has(path)) {
-      const [doc, { buildPostComponent }] = await Promise.all([
-        fetchContent(documentsUrl + post.id),
-        import('./article.js')
-      ]);
-      const postComponent = buildPostComponent(doc, postTimestamp(post));
-      globalThis.components.set(path, postComponent);
-      document.querySelector('main').replaceWith(postComponent);
-    }
-    else {
-      document.querySelector('main').replaceWith(globalThis.components.get(path));
-    }
-  }
-  else {
-    // MUST redirect to a page where the web server serves an actual 404 error (i.e. not just 
-    // index.html again) otherwise this triggers an infinite loop
-    document.title = '404: Not Found';
-    location.replace(`${location.origin}/errors/NotFound`);
-  }
+  setPageMetadata({
+    title: post.title,
+    description: post.description,
+    path,
+    editUrl: `https://docs.google.com/document/d/${post.id}/edit`
+  });
+
+  const [doc, { buildPostComponent }] = await Promise.all([
+    fetchContent(documentsUrl + post.id, signal),
+    import('./article.js')
+  ]);
+  if (!signal.aborted) document.querySelector('main').replaceWith(buildPostComponent(doc, postTimestamp(post)));
 }
 
 /* Implement client-side routing. Handles redirect logic. */
@@ -292,23 +275,22 @@ function route(href) {
   if (location.href === url.href) {
     return;
   }
-  // Redirect as expected for outside hosts or Atom feed
-  else if (location.host !== url.host || href === 'https://ardislu.dev/atom.xml') {
+  // Redirect as expected for outside hosts or feeds
+  else if (location.origin !== url.origin || ['/atom.xml', '/feed.json'].includes(url.pathname)) {
     location.href = href;
     return;
   }
-  // For all other routes, use client-side routing 
+  // For all other routes, use client-side routing
   else {
     history.pushState({}, '', url);
-    showPage(url.pathname);
-    // Reset scroll to simulate new page load when an in-memory page is served
-    // This does not affect the back/forward button
+    showPage();
+    // Leave scroll restoration on back/forward to the browser.
     scroll(0, 0);
   }
 }
 
 /* Set event handlers for client-side routing. */
-globalThis.addEventListener('popstate', _ => showPage(location.pathname));
+globalThis.addEventListener('popstate', showPage);
 document.addEventListener('click', e => {
   if (e.altKey || e.ctrlKey || e.metaKey || e.shiftKey) {
     return; // Use default behavior if any keyboard modifier is applied to the click or it's a special link
@@ -342,7 +324,7 @@ function help() {
   console.table({
     'help()': 'Print this message.',
     'search(str)': 'Search the metadata.',
-    'metadata': 'Map object containing all blog post metadata and content.',
+    'metadata': 'Map of blog post metadata by path.',
     'components': 'Map object containing live HTML elements of all the components used for the site.'
   });
 }
@@ -372,4 +354,6 @@ addr.href = atob('bWFpbHRvOmFyZGlzQGFyZGlzbHUuZGV2');
 addr.textContent = atob('YXJkaXNAYXJkaXNsdS5kZXY=');
 
 help();
-showPage(location.pathname); // To support direct links to articles
+showPage(); // To support direct links to articles
+
+// TODO: arrow key accessibility
