@@ -1,8 +1,10 @@
-import { bindings, defineConfig } from 'cf/config';
+import { bindings, defineConfig, triggers } from 'cf/config';
 
 export default defineConfig({
   worker: {
     name: 'ardislu-dev',
+    workersDev: true,
+    triggers: [triggers.fetch({ pattern: 'ardislu.dev/*', zone: 'ardislu.dev' })],
     entrypoint: './functions/index.js',
     compatibilityDate: '2026-12-22',
     cache: { enabled: true, crossVersionCache: true },
