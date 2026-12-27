@@ -1,7 +1,5 @@
 addEventListener('install', event => event.waitUntil(skipWaiting()));
-addEventListener('activate', event => {
-  event.waitUntil(Promise.all([caches.delete('v6'), clients.claim()]));
-});
+addEventListener('activate', event => event.waitUntil(clients.claim()));
 
 addEventListener('fetch', event => {
   const { request } = event;
